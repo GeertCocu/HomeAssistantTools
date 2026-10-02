@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Create a lighting curve",
+        "description": "Choose a name and the lights that share this curve.",
+        "data": {
+          "name": "Controller name",
+          "lights": "Lights in this curve group",
+          "day_brightness": "Brightness while sun is up (%)",
+          "sunset_brightness": "Brightness at sunset (%)",
+          "late_brightness": "Late-night brightness (%)",
+          "sunrise_kelvin": "Color temperature at sunrise (K)",
+          "sunset_kelvin": "Color temperature at sunset (K)",
+          "late_kelvin": "Late-night color temperature (K)",
+          "wake_minutes": "Wake ramp duration (minutes)",
+          "sunset_fade_minutes": "Fade-up duration after sunset (minutes)",
+          "sunrise_fade_minutes": "Fade-out duration before sunrise (minutes)",
+          "dim_end_time": "Time to reach late-night brightness (after 22:00)"
+        }
+      }
+    },
+    "error": {
+      "select_lights": "Select at least one light.",
+      "lights_already_managed": "One or more selected lights already belong to another curve controller.",
+      "dim_end_after_22": "Choose a finish time later than 22:00."
+    },
+    "abort": {"already_configured": "A controller with this name already exists."},
+    "options": {
+      "step": {
+        "init": {
+          "title": "Lighting curve settings",
+          "description": "Edit the curve and shared light group.",
+          "data": {
+            "name": "Controller name",
+            "lights": "Lights in this curve group",
+            "day_brightness": "Brightness while sun is up (%)",
+            "sunset_brightness": "Brightness at sunset (%)",
+            "late_brightness": "Late-night brightness (%)",
+            "sunrise_kelvin": "Color temperature at sunrise (K)",
+            "sunset_kelvin": "Color temperature at sunset (K)",
+            "late_kelvin": "Late-night color temperature (K)",
+            "wake_minutes": "Wake ramp duration (minutes)",
+            "sunset_fade_minutes": "Fade-up duration after sunset (minutes)",
+            "sunrise_fade_minutes": "Fade-out duration before sunrise (minutes)",
+            "dim_end_time": "Time to reach late-night brightness (after 22:00)"
+          }
+        }
+      },
+      "error": {
+        "select_lights": "Select at least one light.",
+        "lights_already_managed": "One or more selected lights already belong to another curve controller.",
+        "dim_end_after_22": "Choose a finish time later than 22:00."
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+apply:
+  name: Apply current curve
+  description: Apply the current brightness and color targets to this controller's lights.
+  fields:
+    config_entry_id:
+      name: Controller
+      description: Leave empty to apply to every lighting curve controller.
+      required: false
+      selector:
+        text:
+enable_sync:
+  name: Enable synchronization
+  description: Resume synchronization and immediately apply the curve.
+  fields:
+    config_entry_id:
+      name: Controller
+      required: false
+      selector:
+        text:
+disable_sync:
+  name: Disable synchronization
+  description: Pause synchronization and leave the lights unchanged.
+  fields:
+    config_entry_id:
+      name: Controller
+      required: false
+      selector:
+        text:
+wake:
+  name: Start wake ramp
+  description: Ramp the lights to the current curve target and then resume synchronization.
+  fields:
+    config_entry_id:
+      name: Controller
+      required: false
+      selector:
+        text:

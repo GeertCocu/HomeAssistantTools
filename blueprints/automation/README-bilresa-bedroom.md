@@ -24,12 +24,12 @@ brightness gesture if it was off.
    this group if the bedside and group controls should remain independent.
 3. Import the blueprint from this repository's `blueprints/automation` folder
    (or copy the YAML into Home Assistant's `blueprints/automation` directory).
-4. Create an automation from the blueprint for each remote. Select that
-   remote's two event entities, its own bedside light, and the shared bedroom
-   group.
+4. Create an automation from the blueprint for each remote. Select the remote,
+   its own bedside light, and the shared bedroom group. The automation watches
+   the device and routes Button 1 to the bedside light and Button 2 to the group.
 
-The event entity IDs are assigned by Home Assistant and vary by installation.
-Choose the two event entities under the remote's Matter device page. If the
-remote's event names differ from the common Matter names
-`multi_press_1`, `multi_press_2`, and `long_press`, inspect the event entity in
-Developer Tools and adjust those three values in the blueprint.
+The blueprint identifies the physical buttons from the event entity name or ID,
+which Home Assistant normally labels with “Button 1” and “Button 2”. If the
+event names differ from the common Matter names `multi_press_1`, `multi_press_2`,
+and `long_press`, inspect the event entity in Developer Tools and adjust those
+three values in the blueprint.

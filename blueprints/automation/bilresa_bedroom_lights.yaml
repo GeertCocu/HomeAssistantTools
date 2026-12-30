@@ -1,10 +1,9 @@
 blueprint:
   name: BILRESA dual button bedroom lights
   description: >-
-    Assign one BILRESA button to a bedside light and the other to a shared
-    bedroom light group. Single press toggles, double press dims by 20%, and
-    long press brightens by 20%. Create one automation per remote; select that
-    person's bedside light and the same bedroom group in each automation.
+    Assign a light target to each BILRESA button. Single press toggles the
+    target, double press dims it by 20%, and long press brightens it by 20%.
+    Create one automation per remote and select the target for each button.
   domain: automation
   homeassistant:
     min_version: 2026.8.0
@@ -18,15 +17,15 @@ blueprint:
             - manufacturer: IKEA of Sweden
               model: BILRESA dual button
     bedside_light:
-      name: Bedside light
-      description: This remote's personal nightstand lamp.
+      name: Button 1 light target
+      description: Light or light group controlled by Button 1.
       selector:
         entity:
           filter:
             domain: light
     bedroom_lights:
-      name: Bedroom lights
-      description: Shared light group. Use a light group helper for multiple lamps.
+      name: Button 2 light target
+      description: Light or light group controlled by Button 2.
       selector:
         entity:
           filter:

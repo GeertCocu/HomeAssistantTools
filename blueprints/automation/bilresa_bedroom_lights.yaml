@@ -2,7 +2,8 @@ blueprint:
   name: BILRESA dual button bedroom lights
   description: >-
     Assign a light target to each BILRESA button. Single press toggles the
-    target, double press dims it by 20%, and long press brightens it by 20%.
+    target, double press dims it by the configured step, and long press
+    brightens it by the configured step.
     Create one automation per remote and select the target for each button.
   domain: automation
   homeassistant:
@@ -30,10 +31,46 @@ blueprint:
         entity:
           filter:
             domain: light
+    advanced:
+      name: Advanced settings
+      icon: mdi:tune-variant
+      collapsed: true
+      input:
+        brightness_step_pct:
+          name: Brightness step
+          description: Percentage points added or removed by a brightness press.
+          default: 20
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+        transition_seconds:
+          name: Brightness transition
+          description: Transition duration for each brightness change.
+          default: 0.3
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.1
+              unit_of_measurement: s
+              mode: slider
+        keep_on_at_minimum:
+          name: Keep light on at minimum brightness
+          description: When enabled, dimming below 1% keeps the light on at 1% instead of turning it off.
+          default: false
+          selector:
+            boolean: {}
 
 variables:
   bedside_light: !input bedside_light
   bedroom_lights: !input bedroom_lights
+  brightness_step_pct: !input brightness_step_pct
+  transition_seconds: !input transition_seconds
+  keep_on_at_minimum: !input keep_on_at_minimum
 
 triggers:
   - trigger: event.received
@@ -57,61 +94,52 @@ actions:
           {{ bedroom_lights }}
         {% endif %}
       press_type: "{{ trigger.to_state.attributes.event_type }}"
+      target_brightness_pct: "{{ (state_attr(target_light, 'brightness') | int(0)) / 255 * 100 }}"
   - choose:
       - conditions:
           - condition: template
-            value_template: "{{ button_number | trim == '1' and press_type == 'multi_press_1' }}"
+            value_template: "{{ press_type == 'multi_press_1' }}"
         sequence:
           - action: light.toggle
             target:
               entity_id: "{{ target_light }}"
       - conditions:
           - condition: template
-            value_template: "{{ button_number | trim == '1' and press_type == 'multi_press_2' }}"
+            value_template: "{{ press_type == 'multi_press_2' and is_state(target_light, 'on') and target_brightness_pct | float - (brightness_step_pct | float) < 1 and not keep_on_at_minimum }}"
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ target_light }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ press_type == 'multi_press_2' and is_state(target_light, 'on') and target_brightness_pct | float - (brightness_step_pct | float) < 1 and keep_on_at_minimum }}"
         sequence:
           - action: light.turn_on
             target:
               entity_id: "{{ target_light }}"
             data:
-              brightness_step_pct: -20
-              transition: 0.3
+              brightness_pct: 1
+              transition: "{{ transition_seconds }}"
       - conditions:
           - condition: template
-            value_template: "{{ button_number | trim == '1' and press_type == 'long_press' }}"
+            value_template: "{{ press_type == 'multi_press_2' }}"
         sequence:
           - action: light.turn_on
             target:
               entity_id: "{{ target_light }}"
             data:
-              brightness_step_pct: 20
-              transition: 0.3
+              brightness_step_pct: "{{ 0 - (brightness_step_pct | int) }}"
+              transition: "{{ transition_seconds }}"
       - conditions:
           - condition: template
-            value_template: "{{ button_number | trim == '2' and press_type == 'multi_press_1' }}"
-        sequence:
-          - action: light.toggle
-            target:
-              entity_id: "{{ target_light }}"
-      - conditions:
-          - condition: template
-            value_template: "{{ button_number | trim == '2' and press_type == 'multi_press_2' }}"
+            value_template: "{{ press_type == 'long_press' }}"
         sequence:
           - action: light.turn_on
             target:
               entity_id: "{{ target_light }}"
             data:
-              brightness_step_pct: -20
-              transition: 0.3
-      - conditions:
-          - condition: template
-            value_template: "{{ button_number | trim == '2' and press_type == 'long_press' }}"
-        sequence:
-          - action: light.turn_on
-            target:
-              entity_id: "{{ target_light }}"
-            data:
-              brightness_step_pct: 20
-              transition: 0.3
+              brightness_step_pct: "{{ brightness_step_pct }}"
+              transition: "{{ transition_seconds }}"
 
 mode: queued
 max: 10

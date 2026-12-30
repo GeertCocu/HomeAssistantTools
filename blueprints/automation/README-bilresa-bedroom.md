@@ -8,11 +8,13 @@ blueprint for IKEA BILRESA dual-button remotes paired through Matter.
 | Gesture | Button 1 light target | Button 2 light target |
 | --- | --- | --- |
 | Single press | Toggle | Toggle |
-| Double press | Dim by 20% | Dim by 20% |
-| Long press | Brighten by 20% | Brighten by 20% |
+| Double press | Dim by configured step | Dim by configured step |
+| Long press | Brighten by configured step | Brighten by configured step |
 
-Each hold produces one 20% brightness step. The light is turned on by a
-brightness gesture if it was off.
+Each brightness gesture applies one step. The default step is 20 percentage
+points, with a 0.3 second transition. Expand **Advanced settings** to change
+the step or transition. By default, dimming below 1% turns the light off; enable
+**Keep light on at minimum brightness** to clamp it at 1% instead.
 
 ## Set up
 

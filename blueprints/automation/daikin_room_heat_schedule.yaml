@@ -1,0 +1,275 @@
+blueprint:
+  name: Scheduled room heating for a climate entity
+  description: >-
+    Controls a heat-mode climate entity from a room temperature sensor. Select
+    a Home Assistant Schedule helper and put a target_temperature value in the
+    Additional data for each schedule block. Heating starts below the active
+    target by the configured lower offset and stops above it by the upper
+    offset. A maximum run timer forces the climate entity off, followed by a
+    cooldown timer before heating can resume. Create one runtime timer and one
+    cooldown timer helper first.
+  domain: automation
+  homeassistant:
+    min_version: 2024.6.0
+  input:
+    climate_entity:
+      name: Climate entity
+      description: Daikin climate entity to control. It must support heat and off modes.
+      selector:
+        entity:
+          filter:
+            - domain: climate
+    room_temperature:
+      name: Room temperature sensor
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: temperature
+    presence_entity:
+      name: Presence entity
+      description: A person or device tracker. Its state must be home when present.
+      selector:
+        entity:
+          filter:
+            - domain: person
+            - domain: device_tracker
+    temperature_schedule:
+      name: Temperature schedule
+      description: Schedule helper with target_temperature in each active block's Additional data.
+      selector:
+        entity:
+          filter:
+            - domain: schedule
+    runtime_timer:
+      name: Maximum run timer
+      description: Create a timer helper for the maximum continuous heating run.
+      selector:
+        entity:
+          filter:
+            - domain: timer
+    cooldown_timer:
+      name: Cooldown timer
+      description: Create a second timer helper for the off-time after a run limit.
+      selector:
+        entity:
+          filter:
+            - domain: timer
+    away_temperature:
+      name: Away target temperature
+      default: 16
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+          mode: box
+    home_fallback_temperature:
+      name: Home target when schedule is inactive
+      description: Used while home if the selected schedule is off or its active block has no target_temperature value.
+      default: 17
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+          mode: box
+    control:
+      name: Heating thresholds and timing
+      icon: mdi:tune-variant
+      collapsed: true
+      input:
+        start_below_target:
+          name: Start this many degrees below target
+          default: 2
+          selector:
+            number:
+              min: 0.1
+              max: 8
+              step: 0.1
+              unit_of_measurement: °C
+              mode: box
+        stop_above_target:
+          name: Stop this many degrees above target
+          default: 1
+          selector:
+            number:
+              min: 0
+              max: 8
+              step: 0.1
+              unit_of_measurement: °C
+              mode: box
+        max_run_minutes:
+          name: Maximum continuous run
+          default: 60
+          selector:
+            number:
+              min: 1
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        cooldown_minutes:
+          name: Cooldown after maximum run
+          default: 30
+          selector:
+            number:
+              min: 1
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        ac_setpoint_offset:
+          name: AC setpoint above room target
+          description: >-
+            The Daikin's own setpoint is set to the active room target plus
+            this offset while heating. Raise it if the Daikin's onboard sensor
+            stops heating before the room sensor reaches its cutoff.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.5
+              unit_of_measurement: °C
+              mode: box
+
+variables:
+  climate_entity: !input climate_entity
+  room_temperature: !input room_temperature
+  presence_entity: !input presence_entity
+  temperature_schedule: !input temperature_schedule
+  runtime_timer: !input runtime_timer
+  cooldown_timer: !input cooldown_timer
+  away_temperature: !input away_temperature
+  home_fallback_temperature: !input home_fallback_temperature
+  start_below_target: !input start_below_target
+  stop_above_target: !input stop_above_target
+  max_run_minutes: !input max_run_minutes
+  cooldown_minutes: !input cooldown_minutes
+  ac_setpoint_offset: !input ac_setpoint_offset
+
+triggers:
+  - trigger: time_pattern
+    minutes: "/1"
+    id: reevaluate
+  - trigger: state
+    entity_id: !input room_temperature
+    id: reevaluate
+  - trigger: state
+    entity_id: !input presence_entity
+    id: reevaluate
+  - trigger: state
+    entity_id: !input temperature_schedule
+    id: reevaluate
+  - trigger: state
+    entity_id: !input climate_entity
+    id: reevaluate
+  - trigger: homeassistant
+    event: start
+    id: reevaluate
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: !input runtime_timer
+    id: runtime_finished
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: !input cooldown_timer
+    id: cooldown_finished
+
+actions:
+  - variables:
+      active_target: >-
+        {% if not is_state(presence_entity, 'home') %}
+          {{ away_temperature | float }}
+        {% elif is_state(temperature_schedule, 'on') and is_number(state_attr(temperature_schedule, 'target_temperature')) %}
+          {{ state_attr(temperature_schedule, 'target_temperature') | float }}
+        {% else %}
+          {{ home_fallback_temperature | float }}
+        {% endif %}
+      current_temperature: "{{ states(room_temperature) }}"
+      is_heating: "{{ is_state(climate_entity, 'heat') }}"
+      run_duration: >-
+        {{ '%02d:%02d:00' | format((max_run_minutes | int) // 60, (max_run_minutes | int) % 60) }}
+      cooldown_duration: >-
+        {{ '%02d:%02d:00' | format((cooldown_minutes | int) // 60, (cooldown_minutes | int) % 60) }}
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: runtime_finished
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.start
+            target:
+              entity_id: !input cooldown_timer
+            data:
+              duration: "{{ cooldown_duration }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ is_heating and not is_number(current_temperature) }}"
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.cancel
+            target:
+              entity_id: !input runtime_timer
+      - conditions:
+          - condition: template
+            value_template: "{{ is_heating and is_state(runtime_timer, 'idle') }}"
+        sequence:
+          - action: timer.start
+            target:
+              entity_id: !input runtime_timer
+            data:
+              duration: "{{ run_duration }}"
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ is_number(current_temperature)
+                 and is_heating
+                 and current_temperature | float >= active_target | float + stop_above_target | float }}
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.cancel
+            target:
+              entity_id: !input runtime_timer
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ is_number(current_temperature)
+                 and not is_heating
+                 and current_temperature | float <= active_target | float - start_below_target | float
+                 and is_state(cooldown_timer, 'idle') }}
+        sequence:
+          - action: climate.set_temperature
+            target:
+              entity_id: !input climate_entity
+            data:
+              temperature: "{{ active_target | float + ac_setpoint_offset | float }}"
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "heat"
+          - action: timer.start
+            target:
+              entity_id: !input runtime_timer
+            data:
+              duration: "{{ run_duration }}"
+
+mode: single

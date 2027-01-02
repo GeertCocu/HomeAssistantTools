@@ -63,6 +63,29 @@ blueprint:
         entity:
           filter:
             - domain: timer
+    pause_helper:
+      name: Manual pause helper
+      description: Create an input_boolean. Turn it on to pause control and turn the AC off.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    window_sensors:
+      name: Window or door sensors (optional)
+      description: Open sensors pause heating. Leave empty if you do not have one.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+    status_helper:
+      name: Status display helper
+      description: Create an input_text helper to show the controller's current status.
+      selector:
+        entity:
+          filter:
+            - domain: input_text
     away_temperature:
       name: Away target temperature
       default: 16
@@ -170,6 +193,9 @@ variables:
   runtime_timer: !input runtime_timer
   cooldown_timer: !input cooldown_timer
   fan_timer: !input fan_timer
+  pause_helper: !input pause_helper
+  window_sensors: !input window_sensors
+  status_helper: !input status_helper
   away_temperature: !input away_temperature
   home_fallback_temperature: !input home_fallback_temperature
   start_below_target: !input start_below_target
@@ -195,6 +221,12 @@ triggers:
     id: reevaluate
   - trigger: state
     entity_id: !input climate_entity
+    id: reevaluate
+  - trigger: state
+    entity_id: !input pause_helper
+    id: reevaluate
+  - trigger: state
+    entity_id: !input window_sensors
     id: reevaluate
   - trigger: homeassistant
     event: start
@@ -227,6 +259,7 @@ actions:
         {% endif %}
       current_temperature: "{{ states(room_temperature) }}"
       is_heating: "{{ is_state(climate_entity, 'heat') }}"
+      window_open: "{{ expand(window_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
       min_on_elapsed: >-
         {{ (as_timestamp(now()) - as_timestamp(states[climate_entity].last_changed)) >= (min_on_minutes | float * 60) }}
       climate_target: "{{ state_attr(climate_entity, 'temperature') }}"
@@ -274,6 +307,40 @@ actions:
               entity_id: !input climate_entity
             data:
               hvac_mode: "off"
+          - action: timer.start
+            target:
+              entity_id: !input cooldown_timer
+            data:
+              duration: "{{ cooldown_duration }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(pause_helper, 'on') }}"
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.cancel
+            target:
+              entity_id:
+                - !input runtime_timer
+                - !input cooldown_timer
+                - !input fan_timer
+      - conditions:
+          - condition: template
+            value_template: "{{ window_open and not is_state(climate_entity, 'off') }}"
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.cancel
+            target:
+              entity_id:
+                - !input runtime_timer
+                - !input fan_timer
           - action: timer.start
             target:
               entity_id: !input cooldown_timer
@@ -351,7 +418,9 @@ actions:
                  and not is_heating
                  and current_temperature | float <= active_target | float - start_below_target | float
                  and is_state(cooldown_timer, 'idle')
-                 and is_state(fan_timer, 'idle') }}
+                 and is_state(fan_timer, 'idle')
+                 and not window_open
+                 and not is_state(pause_helper, 'on') }}
         sequence:
           - action: climate.set_hvac_mode
             target:
@@ -363,5 +432,66 @@ actions:
               entity_id: !input runtime_timer
             data:
               duration: "{{ run_duration }}"
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(pause_helper, 'on') }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Paused manually"
+      - conditions:
+          - condition: template
+            value_template: "{{ window_open }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Paused: window or door open"
+      - conditions:
+          - condition: template
+            value_template: "{{ not is_number(current_temperature) }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Paused: room sensor unavailable"
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(climate_entity, 'heat') }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Heating; target {{ active_target | round(1) }} °C"
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(climate_entity, 'fan_only') }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Fan only; target {{ active_target | round(1) }} °C"
+      - conditions:
+          - condition: template
+            value_template: "{{ not is_state(cooldown_timer, 'idle') }}"
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: !input status_helper
+            data:
+              value: "Minimum off time; target {{ active_target | round(1) }} °C"
+    default:
+      - action: input_text.set_value
+        target:
+          entity_id: !input status_helper
+        data:
+          value: "Idle; target {{ active_target | round(1) }} °C"
 
 mode: single

@@ -28,12 +28,15 @@ temperature sensor and applies external hysteresis around a time-based target.
 - If heating reaches its maximum run time (60 minutes by default), the AC is
   switched off and the off timer starts for 30 minutes by default. At the end
   of the off time, heating can resume if the room is still cold enough.
-- Turning on the selected pause helper turns the AC off and cancels active
-  timers. Turn it off to resume automatic control.
+- When the selected manual-mode helper is on, the automation does not control
+  the AC or change its timers. Turn it off to resume automatic control.
+- In automatic mode, if the AC is turned on manually, its minimum on time is
+  measured from the climate entity's transition into heat mode before the
+  automation can switch it off at the stop threshold.
 - If any selected window or door sensor is open, heating is stopped and held
   off until all selected sensors close.
-- The selected status helper reports states such as heating, fan-only, paused,
-  window open, sensor unavailable, and minimum off time.
+- The selected status helper reports heating, fan-only, manual mode, window
+  open, sensor unavailable, and minimum off time.
 
 ## Setup
 
@@ -41,13 +44,13 @@ temperature sensor and applies external hysteresis around a time-based target.
    helpers: maximum run, minimum off, and fan-only. Their initial durations do
    not matter; the automation supplies the selected durations. Enable timer
    state restoration if that option is available.
-2. Create an **Input boolean** for manual pause and an **Input text** helper for
+2. Create an **Input boolean** for manual mode and an **Input text** helper for
    status. Window or door binary sensors are optional; select one or more if
    available.
 3. Import `daikin_room_heat_schedule.yaml` as an automation blueprint, or copy
    it to `config/blueprints/automation/` and reload automations.
 4. Create an automation from the blueprint. Select the Daikin climate entity,
-   room sensor, presence entity, Schedule helper, all three timers, pause
+   room sensor, presence entity, Schedule helper, all three timers, manual-mode
    helper, status helper, and optional window sensors.
 5. In each Schedule helper block, set **Additional data** to a mapping such as
    `target_temperature: 20`. Use a different value for each period as needed.

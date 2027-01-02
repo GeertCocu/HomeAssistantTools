@@ -64,8 +64,8 @@ blueprint:
           filter:
             - domain: timer
     pause_helper:
-      name: Manual pause helper
-      description: Create an input_boolean. Turn it on to pause control and turn the AC off.
+      name: Manual mode helper
+      description: Create an input_boolean. When on, the automation leaves the AC and its timers alone.
       selector:
         entity:
           filter:
@@ -275,8 +275,9 @@ actions:
       - conditions:
           - condition: template
             value_template: >-
-              {{ not is_number(climate_target)
-                 or (climate_target | float - active_target | float) | abs > 0.05 }}
+              {{ (not is_number(climate_target)
+                 or (climate_target | float - active_target | float) | abs > 0.05)
+                 and not is_state(pause_helper, 'on') }}
         sequence:
           - action: climate.set_temperature
             target:
@@ -284,6 +285,11 @@ actions:
             data:
               temperature: "{{ active_target | float }}"
   - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(pause_helper, 'on') }}"
+        sequence:
+          - delay: "00:00:00"
       - conditions:
           - condition: trigger
             id: runtime_finished
@@ -312,21 +318,6 @@ actions:
               entity_id: !input cooldown_timer
             data:
               duration: "{{ cooldown_duration }}"
-      - conditions:
-          - condition: template
-            value_template: "{{ is_state(pause_helper, 'on') }}"
-        sequence:
-          - action: climate.set_hvac_mode
-            target:
-              entity_id: !input climate_entity
-            data:
-              hvac_mode: "off"
-          - action: timer.cancel
-            target:
-              entity_id:
-                - !input runtime_timer
-                - !input cooldown_timer
-                - !input fan_timer
       - conditions:
           - condition: template
             value_template: "{{ window_open and not is_state(climate_entity, 'off') }}"
@@ -372,6 +363,13 @@ actions:
               entity_id: !input runtime_timer
             data:
               duration: "{{ run_duration }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ not is_heating and is_state(runtime_timer, 'active') }}"
+        sequence:
+          - action: timer.cancel
+            target:
+              entity_id: !input runtime_timer
       - conditions:
           - condition: template
             value_template: >-
@@ -441,7 +439,7 @@ actions:
             target:
               entity_id: !input status_helper
             data:
-              value: "Paused manually"
+              value: "Manual mode; automation inactive"
       - conditions:
           - condition: template
             value_template: "{{ window_open }}"

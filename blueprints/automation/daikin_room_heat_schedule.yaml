@@ -5,9 +5,10 @@ blueprint:
     a Home Assistant Schedule helper and put a target_temperature value in the
     Additional data for each schedule block. Heating starts below the active
     target by the configured lower offset and stops above it by the upper
-    offset. A maximum run timer forces the climate entity off, followed by a
-    cooldown timer before heating can resume. Create one runtime timer and one
-    cooldown timer helper first.
+    offset, with adjustable minimum on and off times. A maximum run timer
+    forces the climate entity off, followed by a longer cooldown. After a
+    normal temperature cutoff, the unit can optionally run in fan-only mode
+    before shutting down. Create three timer helpers first.
   domain: automation
   homeassistant:
     min_version: 2024.6.0
@@ -49,8 +50,15 @@ blueprint:
           filter:
             - domain: timer
     cooldown_timer:
-      name: Cooldown timer
-      description: Create a second timer helper for the off-time after a run limit.
+      name: Minimum off timer
+      description: Create a timer helper used after a normal or maximum-run shutdown.
+      selector:
+        entity:
+          filter:
+            - domain: timer
+    fan_timer:
+      name: Fan-only timer
+      description: Create a timer helper for the optional fan-only period after reaching the stop threshold.
       selector:
         entity:
           filter:
@@ -103,6 +111,7 @@ blueprint:
               mode: box
         max_run_minutes:
           name: Maximum continuous run
+          description: Keep this greater than the minimum on time.
           default: 60
           selector:
             number:
@@ -112,7 +121,28 @@ blueprint:
               unit_of_measurement: min
               mode: box
         cooldown_minutes:
-          name: Cooldown after maximum run
+          name: Minimum off time after a normal stop
+          default: 15
+          selector:
+            number:
+              min: 1
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        min_on_minutes:
+          name: Minimum on time
+          description: The AC will stay in heat mode at least this long after starting, except at the maximum run limit or if the room sensor becomes invalid.
+          default: 15
+          selector:
+            number:
+              min: 1
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        max_run_cooldown_minutes:
+          name: Off time after maximum run
           default: 30
           selector:
             number:
@@ -121,21 +151,17 @@ blueprint:
               step: 1
               unit_of_measurement: min
               mode: box
-        ac_setpoint_offset:
-          name: AC setpoint above room target
-          description: >-
-            The Daikin's own setpoint is set to the active room target plus
-            this offset while heating. Raise it if the Daikin's onboard sensor
-            stops heating before the room sensor reaches its cutoff.
-          default: 2
+        fan_only_minutes:
+          name: Fan-only time after reaching the stop threshold
+          description: Set to 0 to disable. The climate entity must support fan_only mode.
+          default: 0
           selector:
             number:
               min: 0
-              max: 10
-              step: 0.5
-              unit_of_measurement: °C
+              max: 60
+              step: 1
+              unit_of_measurement: min
               mode: box
-
 variables:
   climate_entity: !input climate_entity
   room_temperature: !input room_temperature
@@ -143,13 +169,16 @@ variables:
   temperature_schedule: !input temperature_schedule
   runtime_timer: !input runtime_timer
   cooldown_timer: !input cooldown_timer
+  fan_timer: !input fan_timer
   away_temperature: !input away_temperature
   home_fallback_temperature: !input home_fallback_temperature
   start_below_target: !input start_below_target
   stop_above_target: !input stop_above_target
   max_run_minutes: !input max_run_minutes
   cooldown_minutes: !input cooldown_minutes
-  ac_setpoint_offset: !input ac_setpoint_offset
+  min_on_minutes: !input min_on_minutes
+  max_run_cooldown_minutes: !input max_run_cooldown_minutes
+  fan_only_minutes: !input fan_only_minutes
 
 triggers:
   - trigger: time_pattern
@@ -180,6 +209,11 @@ triggers:
     event_data:
       entity_id: !input cooldown_timer
     id: cooldown_finished
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: !input fan_timer
+    id: fan_finished
 
 actions:
   - variables:
@@ -193,14 +227,47 @@ actions:
         {% endif %}
       current_temperature: "{{ states(room_temperature) }}"
       is_heating: "{{ is_state(climate_entity, 'heat') }}"
+      min_on_elapsed: >-
+        {{ (as_timestamp(now()) - as_timestamp(states[climate_entity].last_changed)) >= (min_on_minutes | float * 60) }}
+      climate_target: "{{ state_attr(climate_entity, 'temperature') }}"
       run_duration: >-
         {{ '%02d:%02d:00' | format((max_run_minutes | int) // 60, (max_run_minutes | int) % 60) }}
       cooldown_duration: >-
         {{ '%02d:%02d:00' | format((cooldown_minutes | int) // 60, (cooldown_minutes | int) % 60) }}
+      max_run_cooldown_duration: >-
+        {{ '%02d:%02d:00' | format((max_run_cooldown_minutes | int) // 60, (max_run_cooldown_minutes | int) % 60) }}
+      fan_duration: >-
+        {{ '%02d:%02d:00' | format((fan_only_minutes | int) // 60, (fan_only_minutes | int) % 60) }}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ not is_number(climate_target)
+                 or (climate_target | float - active_target | float) | abs > 0.05 }}
+        sequence:
+          - action: climate.set_temperature
+            target:
+              entity_id: !input climate_entity
+            data:
+              temperature: "{{ active_target | float }}"
   - choose:
       - conditions:
           - condition: trigger
             id: runtime_finished
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              hvac_mode: "off"
+          - action: timer.start
+            target:
+              entity_id: !input cooldown_timer
+            data:
+              duration: "{{ max_run_cooldown_duration }}"
+      - conditions:
+          - condition: trigger
+            id: fan_finished
         sequence:
           - action: climate.set_hvac_mode
             target:
@@ -224,6 +291,11 @@ actions:
           - action: timer.cancel
             target:
               entity_id: !input runtime_timer
+          - action: timer.start
+            target:
+              entity_id: !input cooldown_timer
+            data:
+              duration: "{{ cooldown_duration }}"
       - conditions:
           - condition: template
             value_template: "{{ is_heating and is_state(runtime_timer, 'idle') }}"
@@ -238,29 +310,49 @@ actions:
             value_template: >-
               {{ is_number(current_temperature)
                  and is_heating
+                 and min_on_elapsed
                  and current_temperature | float >= active_target | float + stop_above_target | float }}
         sequence:
-          - action: climate.set_hvac_mode
-            target:
-              entity_id: !input climate_entity
-            data:
-              hvac_mode: "off"
           - action: timer.cancel
             target:
               entity_id: !input runtime_timer
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ (fan_only_minutes | int) > 0
+                         and 'fan_only' in (state_attr(climate_entity, 'hvac_modes') or []) }}
+                sequence:
+                  - action: climate.set_hvac_mode
+                    target:
+                      entity_id: !input climate_entity
+                    data:
+                      hvac_mode: "fan_only"
+                  - action: timer.start
+                    target:
+                      entity_id: !input fan_timer
+                    data:
+                      duration: "{{ fan_duration }}"
+            default:
+              - action: climate.set_hvac_mode
+                target:
+                  entity_id: !input climate_entity
+                data:
+                  hvac_mode: "off"
+              - action: timer.start
+                target:
+                  entity_id: !input cooldown_timer
+                data:
+                  duration: "{{ cooldown_duration }}"
       - conditions:
           - condition: template
             value_template: >-
               {{ is_number(current_temperature)
                  and not is_heating
                  and current_temperature | float <= active_target | float - start_below_target | float
-                 and is_state(cooldown_timer, 'idle') }}
+                 and is_state(cooldown_timer, 'idle')
+                 and is_state(fan_timer, 'idle') }}
         sequence:
-          - action: climate.set_temperature
-            target:
-              entity_id: !input climate_entity
-            data:
-              temperature: "{{ active_target | float + ac_setpoint_offset | float }}"
           - action: climate.set_hvac_mode
             target:
               entity_id: !input climate_entity

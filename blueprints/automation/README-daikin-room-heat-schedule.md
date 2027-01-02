@@ -15,31 +15,40 @@ temperature sensor and applies external hysteresis around a time-based target.
 - When the tracker is away, the away target replaces the daily schedule.
 - The AC switches to heat when the room sensor is at or below the active target
   minus the start offset (2 °C by default).
-- The AC switches off when the room sensor is at or above the active target
-  plus the stop offset (1 °C by default).
+- The climate entity's target is kept equal to the active automation target,
+  including while the AC is off.
+- After starting, the AC stays in heat mode for at least 15 minutes by default.
+  A maximum run limit or invalid room sensor can stop it sooner.
+- At or above the active target plus the stop offset (1 °C by default), the AC
+  switches off once its minimum on time has elapsed. The minimum off time is
+  15 minutes by default after a normal stop.
+- If configured and the climate entity supports `fan_only`, it can run in fan
+  mode for the selected number of minutes after the stop threshold, then turn
+  off. A value of 0 disables this.
 - If heating reaches its maximum run time (60 minutes by default), the AC is
-  switched off and the cooldown timer starts (30 minutes by default). At the
-  end of the cooldown, heating can resume if the room is still cold enough.
-- The Daikin's internal target is set to the room target plus the configurable
-  AC offset while heating. Adjust that offset if the Daikin's own sensor stops
-  heating too early.
+  switched off and the off timer starts for 30 minutes by default. At the end
+  of the off time, heating can resume if the room is still cold enough.
 
 ## Setup
 
-1. In **Settings → Devices & services → Helpers**, create two **Timer** helpers:
-   one for maximum run time and one for cooldown. Their initial durations do
-   not matter; the automation supplies the selected durations.
+1. In **Settings → Devices & services → Helpers**, create three **Timer**
+   helpers: maximum run, minimum off, and fan-only. Their initial durations do
+   not matter; the automation supplies the selected durations. Enable timer
+   state restoration if that option is available.
 2. Import `daikin_room_heat_schedule.yaml` as an automation blueprint, or copy
    it to `config/blueprints/automation/` and reload automations.
 3. Create an automation from the blueprint. Select the Daikin climate entity,
-   room sensor, presence entity, and both timers.
+   room sensor, presence entity, Schedule helper, and all three timers.
 4. In each Schedule helper block, set **Additional data** to a mapping such as
    `target_temperature: 20`. Use a different value for each period as needed.
-   Adjust the away target, home fallback target, offsets, maximum run,
-   cooldown, and AC setpoint offset in the blueprint settings.
+   Adjust the away target, home fallback target, thresholds, minimum on/off
+   times, maximum run, maximum-run off time, and optional fan-only duration in
+   the blueprint settings. Keep the maximum run longer than the minimum on
+   time.
 
 The blueprint checks the room sensor and schedule once per minute, and also
 reacts immediately to sensor, presence, climate, and timer changes. It assumes
-the climate entity supports the `heat` and `off` HVAC modes. The Schedule
-helper owns the timing and day-of-week rules; the blueprint only reads the
-active block's target temperature.
+the climate entity supports the `heat` and `off` HVAC modes. Fan-only is used
+only if listed in the climate entity's supported modes. The Schedule helper
+owns the timing and day-of-week rules; the blueprint only reads the active
+block's target temperature.
